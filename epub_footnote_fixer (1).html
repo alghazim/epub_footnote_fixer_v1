@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EPUB Footnote Fixer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;600&display=swap');
+
+  :root {
+    --bg: #0f0f0f;
+    --surface: #1a1a1a;
+    --border: #2a2a2a;
+    --accent: #e8ff4a;
+    --accent2: #4affd4;
+    --text: #e8e8e8;
+    --muted: #666;
+    --success: #4affd4;
+    --error: #ff4a6e;
+    --warning: #ffb84a;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    min-height: 100vh;
+    padding: 40px 24px;
+  }
+
+  .container { max-width: 760px; margin: 0 auto; }
+
+  header {
+    margin-bottom: 48px;
+    border-left: 3px solid var(--accent);
+    padding-left: 20px;
+  }
+
+  header h1 {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: -0.5px;
+    margin-bottom: 6px;
+  }
+
+  header p {
+    font-size: 13px;
+    color: var(--muted);
+    font-weight: 300;
+    line-height: 1.6;
+  }
+
+  .step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 28px;
+    margin-bottom: 16px;
+  }
+
+  .step-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  .step h2 {
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    color: var(--text);
+  }
+
+  .drop-zone {
+    border: 1.5px dashed var(--border);
+    border-radius: 4px;
+    padding: 36px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+  }
+
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(232, 255, 74, 0.04);
+  }
+
+  .drop-zone input[type=file] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+
+  .drop-zone-icon {
+    font-size: 28px;
+    margin-bottom: 10px;
+    display: block;
+  }
+
+  .drop-zone p {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .drop-zone strong {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .file-count {
+    margin-top: 12px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--accent2);
+  }
+
+  .info-box {
+    background: rgba(74, 255, 212, 0.06);
+    border: 1px solid rgba(74, 255, 212, 0.2);
+    border-radius: 4px;
+    padding: 14px 16px;
+    font-size: 12px;
+    color: var(--accent2);
+    line-height: 1.7;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .info-box b { color: #fff; }
+
+  button#fixBtn {
+    width: 100%;
+    padding: 16px;
+    background: var(--accent);
+    color: #0f0f0f;
+    border: none;
+    border-radius: 4px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+    transition: all 0.15s;
+    margin-top: 8px;
+  }
+
+  button#fixBtn:hover:not(:disabled) {
+    background: #f5ff7a;
+    transform: translateY(-1px);
+  }
+
+  button#fixBtn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  #log {
+    margin-top: 16px;
+    max-height: 300px;
+    overflow-y: auto;
+    display: none;
+  }
+
+  .log-entry {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    padding: 4px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 12px;
+    line-height: 1.5;
+  }
+
+  .log-entry .tag {
+    flex-shrink: 0;
+    width: 60px;
+    font-weight: 600;
+  }
+
+  .tag-ok { color: var(--success); }
+  .tag-fix { color: var(--accent); }
+  .tag-skip { color: var(--muted); }
+  .tag-err { color: var(--error); }
+  .tag-info { color: var(--warning); }
+
+  .log-entry .msg { color: var(--text); }
+
+  #downloadSection {
+    display: none;
+    margin-top: 16px;
+  }
+
+  .download-grid {
+    display: grid;
+    gap: 8px;
+    max-height: 360px;
+    overflow-y: auto;
+  }
+
+  .download-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 14px;
+    gap: 12px;
+  }
+
+  .download-item.changed { border-color: rgba(232,255,74,0.3); }
+  .download-item.unchanged { opacity: 0.5; }
+
+  .download-item .fname {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: var(--text);
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .badge {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  .badge-changed { background: rgba(232,255,74,0.15); color: var(--accent); }
+  .badge-unchanged { background: rgba(255,255,255,0.05); color: var(--muted); }
+
+  .dl-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--accent2);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+
+  .dl-btn:hover { border-color: var(--accent2); background: rgba(74,255,212,0.08); }
+
+  #dlAllBtn {
+    width: 100%;
+    padding: 14px;
+    background: transparent;
+    border: 1.5px solid var(--accent2);
+    border-radius: 4px;
+    color: var(--accent2);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+    transition: all 0.15s;
+    margin-top: 12px;
+  }
+
+  #dlAllBtn:hover { background: rgba(74,255,212,0.08); transform: translateY(-1px); }
+
+  .summary-bar {
+    display: flex;
+    gap: 24px;
+    padding: 14px 0;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .summary-stat { font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+  .summary-stat span { font-size: 18px; font-weight: 600; display: block; }
+  .s-fixed span { color: var(--accent); }
+  .s-total span { color: var(--text); }
+  .s-unchanged span { color: var(--muted); }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    cursor: pointer;
+    padding: 4px 0;
+  }
+
+  .toggle-info { flex: 1; }
+
+  .toggle-title {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+
+  .toggle-desc {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  .toggle-switch { position: relative; flex-shrink: 0; }
+
+  .toggle-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+
+  .slider {
+    display: block;
+    width: 44px;
+    height: 24px;
+    background: var(--border);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background 0.2s;
+    position: relative;
+  }
+
+  .slider::after {
+    content: '';
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    background: var(--muted);
+    border-radius: 50%;
+    top: 3px;
+    left: 3px;
+    transition: all 0.2s;
+  }
+
+  .toggle-switch input:checked + .slider { background: rgba(232,255,74,0.2); }
+  .toggle-switch input:checked + .slider::after {
+    background: var(--accent);
+    left: 23px;
+  }
+
+
+  .instructions {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.8;
+    margin-top: 14px;
+  }
+
+  .instructions b { color: var(--text); }
+
+  .about-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .about-body p {
+    font-size: 13px;
+    color: #bbb;
+    line-height: 1.8;
+  }
+
+  .about-body strong { color: var(--text); }
+  .about-body em { color: var(--warning); font-style: normal; }
+
+  .about-body a {
+    color: var(--accent2);
+    text-decoration: none;
+    border-bottom: 1px solid rgba(74,255,212,0.3);
+  }
+
+  .about-body a:hover { border-color: var(--accent2); }
+
+  .about-highlight {
+    display: flex;
+    gap: 14px;
+    background: rgba(232,255,74,0.05);
+    border: 1px solid rgba(232,255,74,0.15);
+    border-radius: 4px;
+    padding: 16px;
+    align-items: flex-start;
+  }
+
+  .about-icon { font-size: 20px; flex-shrink: 0; margin-top: 2px; }
+
+  .about-highlight strong { color: var(--accent); display: block; margin-bottom: 8px; font-size: 13px; }
+
+  .about-highlight ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .about-highlight ul li {
+    font-size: 12px;
+    color: #bbb;
+    line-height: 1.6;
+    padding-left: 14px;
+    position: relative;
+  }
+
+  .about-highlight ul li::before {
+    content: '→';
+    position: absolute;
+    left: 0;
+    color: var(--accent);
+    font-size: 11px;
+  }
+
+  .about-workflow {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 16px;
+  }
+
+  .workflow-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--accent2);
+    margin-bottom: 14px;
+  }
+
+  .workflow-steps { display: flex; flex-direction: column; gap: 10px; }
+
+  .ws {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    font-size: 12px;
+    color: #bbb;
+    line-height: 1.6;
+  }
+
+  .wn {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    background: rgba(232,255,74,0.1);
+    border: 1px solid rgba(232,255,74,0.2);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    color: var(--accent);
+    margin-top: 1px;
+  }
+
+  .ws code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    background: rgba(255,255,255,0.06);
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: var(--accent2);
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <h1>EPUB Footnote Fixer</h1>
+    <p>Fixes the off-by-one footnote anchor bug in KF8-converted EPUB files.<br>Runs entirely in your browser — no upload, no server, no Python needed.</p>
+  </header>
+
+  <div class="step" id="aboutSection">
+    <div class="step-label">About</div>
+    <h2>What is this tool for?</h2>
+    <div class="about-body">
+      <p>If you own a <strong>Boox e-reader</strong> (or any device using NeoReader) and read books converted from <strong>Kindle MOBI/KF8 format to EPUB</strong>, you may have noticed that tapping a footnote number jumps to the <em>wrong note</em> — always one note behind. Note 2 takes you to note 1, note 3 takes you to note 2, and so on.</p>
+
+      <p>This is a known bug caused by the way KF8 Joint MOBI files store footnote anchors. When unpacked and converted, the anchor IDs end up shifted by one position. Calibre's viewer tolerates this silently, but stricter readers like NeoReader expose the problem.</p>
+
+      <div class="about-highlight">
+        <span class="about-icon">🔧</span>
+        <div>
+          <strong>This tool fixes both problems in one pass:</strong>
+          <ul>
+            <li>Rewires all footnote links to point to the correct note</li>
+            <li>Optionally replaces "BACK TO NOTE REFERENCE X" text with a clean <strong>↩</strong> symbol — still tappable, just less intrusive</li>
+          </ul>
+        </div>
+      </div>
+
+      <p>Everything runs locally in your browser. Your files are never uploaded anywhere.</p>
+
+      <div class="about-workflow">
+        <div class="workflow-title">Recommended workflow</div>
+        <div class="workflow-steps">
+          <div class="ws"><span class="wn">1</span><span>Unpack your MOBI using <a href="https://www.mobileread.com/forums/showthread.php?t=61986" target="_blank">KindleUnpack GUI</a> to get the <code>mobi8</code> folder</span></div>
+          <div class="ws"><span class="wn">2</span><span>Run this tool on all <code>.xhtml</code> files from <code>mobi8/OEBPS/Text/</code></span></div>
+          <div class="ws"><span class="wn">3</span><span>Download the fixed files and replace the originals in the <code>Text/</code> folder</span></div>
+          <div class="ws"><span class="wn">4</span><span>Zip the <code>mobi8</code> folder contents into a <code>.epub</code> file</span></div>
+          <div class="ws"><span class="wn">5</span><span>Transfer to your Boox and enjoy working footnotes</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-label">Step 01</div>
+    <h2>Select all XHTML files from your Text folder</h2>
+    <div class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" multiple accept=".xhtml,.html,.htm" />
+      <span class="drop-zone-icon">📂</span>
+      <p>Drag & drop your files here, or <strong>click to browse</strong></p>
+      <p style="margin-top:6px; font-size:11px;">Navigate to <strong>mobi8 / OEBPS / Text</strong> — select all files (Ctrl+A)</p>
+    </div>
+    <div class="file-count" id="fileCount"></div>
+  </div>
+
+  <div class="step">
+    <div class="step-label">Step 02</div>
+    <h2>What this tool fixes</h2>
+    <div class="info-box">
+      <b>Bug:</b> In-text note links point to the wrong anchor in the endnotes file.<br>
+      — Note [1] links to the <b>&lt;ol&gt; wrapper</b> instead of note 1's anchor<br>
+      — Note [2] links to <b>note 1's back-link id</b> instead of note 2's anchor<br>
+      — Every note is shifted one step behind<br><br>
+      <b>Fix:</b> Each in-text <b>href="partXXXX.xhtml#aid-YYY"</b> is rewired to point<br>
+      directly to the correct <b>id="note_N"</b> on the matching &lt;li&gt; element.
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-label">Step 03</div>
+    <h2>Options</h2>
+    <label class="toggle-row" id="backlinkToggleRow">
+      <div class="toggle-info">
+        <span class="toggle-title">Replace "BACK TO NOTE REFERENCE X" with ↩</span>
+        <span class="toggle-desc">Shrinks the back-link to a small symbol. Still tappable — takes you back to the text.</span>
+      </div>
+      <div class="toggle-switch">
+        <input type="checkbox" id="backlinkToggle" checked />
+        <span class="slider"></span>
+      </div>
+    </label>
+  </div>
+
+  <div class="step">
+    <div class="step-label">Step 04</div>
+    <h2>Run the fix</h2>
+    <button id="fixBtn" disabled>Select files first…</button>
+    <div id="log"></div>
+  </div>
+
+  <div class="step" id="downloadSection">
+    <div class="step-label">Step 05</div>
+    <h2>Download fixed files</h2>
+    <div class="summary-bar">
+      <div class="summary-stat s-fixed"><span id="statFixed">0</span>files fixed</div>
+      <div class="summary-stat s-unchanged"><span id="statUnchanged">0</span>unchanged</div>
+      <div class="summary-stat s-total"><span id="statTotal">0</span>total</div>
+    </div>
+    <div class="download-grid" id="downloadGrid"></div>
+    <button id="dlAllBtn">⬇ Download All Fixed Files</button>
+    <div class="instructions">
+      <b>After downloading:</b><br>
+      1. Copy the downloaded files back into <b>mobi8 / OEBPS / Text /</b> (overwrite originals)<br>
+      2. In Calibre → Add books → select <b>content.opf</b> from the mobi8 folder<br>
+      3. Convert to EPUB with default settings<br>
+      4. Transfer to your Boox and test footnote links
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let loadedFiles = [];   // {name, text}
+let fixedFiles  = [];   // {name, text, changed, fixes}
+
+// ─── File input ──────────────────────────────────────────────────────────────
+const fileInput = document.getElementById('fileInput');
+const dropZone  = document.getElementById('dropZone');
+const fixBtn    = document.getElementById('fixBtn');
+const fileCount = document.getElementById('fileCount');
+
+fileInput.addEventListener('change', handleFiles);
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  fileInput.files = e.dataTransfer.files;
+  handleFiles();
+});
+
+async function handleFiles() {
+  const files = Array.from(fileInput.files);
+  if (!files.length) return;
+
+  loadedFiles = [];
+  for (const f of files) {
+    const text = await f.text();
+    loadedFiles.push({ name: f.name, text });
+  }
+  loadedFiles.sort((a, b) => a.name.localeCompare(b.name));
+
+  fileCount.textContent = `✓ ${loadedFiles.length} file${loadedFiles.length !== 1 ? 's' : ''} loaded`;
+  fixBtn.disabled = false;
+  fixBtn.textContent = `Fix ${loadedFiles.length} files →`;
+}
+
+// ─── Core fix logic ───────────────────────────────────────────────────────────
+//
+// The bug (confirmed from the user's files):
+//   In part0031.xhtml (endnotes), the structure is:
+//     <ol id="aid-8UJ">          ← chapter's first note list gets the first aid-XXX id
+//       <li id="note_1">
+//         ...
+//         <a href="chap.xhtml#aid-8E" id="aid-8UO">BACK TO NOTE REFERENCE 1</a>
+//       </li>
+//       <li id="note_2">
+//         ...
+//         <a href="chap.xhtml#aid-8J">BACK TO NOTE REFERENCE 2</a>  ← no id
+//       </li>
+//     </ol>
+//
+//   In part0006.xhtml (chapter):
+//     Note [1] href="part0031.xhtml#aid-8UJ"  → hits the <ol>, not note_1
+//     Note [2] href="part0031.xhtml#aid-8UO"  → hits back-link of note_1, not note_2
+//
+// The fix: in chapter files, find all <a class="enref" href="partNNNN.xhtml#aid-XXX">
+// and rewrite the fragment to point to the correct note_N id.
+//
+// Strategy:
+// 1. Parse the endnotes file (part0031.xhtml) and build a map:
+//    fragment-id → correct note_N id
+//    e.g. "aid-8UJ" → "note_1",  "aid-8UO" → "note_1" (it's on the back-link of note_1)
+//    But what we really need is: for each chapter's note list, the <ol> id and each
+//    back-link id map to the NEXT note's li id.
+//
+// Better strategy — build a forward map from the endnotes file:
+//   For each <li id="note_N"> find every id= on elements BEFORE the next <li>,
+//   including the <ol> id if note_N is the first li in that ol.
+//   Map all those ids → "note_N"
+//
+// Then in chapter files, replace href fragments that are in the map.
+
+function buildIdToNoteMap(endnotesHtml) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(endnotesHtml, 'application/xhtml+xml');
+  const map = {}; // fragment-id (without #) → correct li id
+
+  const ols = doc.querySelectorAll('ol.endnotes');
+  ols.forEach(ol => {
+    const items = ol.querySelectorAll(':scope > li[id]');
+    items.forEach((li, idx) => {
+      const noteId = li.id; // e.g. "note_1"
+
+      // If this is the first li, the ol's id (if any) belongs to this note
+      if (idx === 0 && ol.id) {
+        map[ol.id] = noteId;
+      }
+
+      // All id= attributes anywhere inside this li (except on nested ols)
+      // belong to this note — these are the back-link ids used by the PREVIOUS note's forward link
+      // Actually: the back-link id on note_N is used as the href target by the in-text ref for note_N+1
+      // So we map each id inside li[note_N] → note_N  (the correct target for the in-text ref that SHOULD point here)
+      // The chapter file's note[N] ref incorrectly points to an id inside note[N-1].
+      // We want: whatever id the chapter uses → repoint to the li that contains it? No.
+      // We want: note[N] in chapter → note_N li. The chapter currently has note[N] → id inside note[N-1].
+      // So mapping: id-inside-note[N-1] → note_N  would be wrong.
+      //
+      // Correct mapping: we want to map the WRONG target to the RIGHT target.
+      // Wrong target for note[N]: id inside note[N-1] (or the ol for note[1])
+      // Right target for note[N]: note_N
+      //
+      // So: for each note[N], its back-link id (inside note[N]) is the wrong target for note[N+1].
+      // Map: back-link-id-in-note[N] → note_{N+1}
+      //
+      // And: ol.id (for first note) is wrong target for note[1] → map ol.id → note_1
+      //
+      // Let's collect all ids in this li:
+      const allIdsInLi = [];
+      li.querySelectorAll('[id]').forEach(el => allIdsInLi.push(el.id));
+
+      // These ids are the WRONG targets that chapter refs for note_{N+1} point to.
+      // So map them → note_{N+1}
+      // We'll handle this in a second pass after collecting all notes.
+      li._allIds = allIdsInLi;
+      li._noteId = noteId;
+    });
+  });
+
+  // Now build the actual correction map
+  // For each ol, go through its lis:
+  ols.forEach(ol => {
+    const items = Array.from(ol.querySelectorAll(':scope > li[id]'));
+    items.forEach((li, idx) => {
+      const noteId = li._noteId;
+      if (!noteId) return;
+
+      // ol.id → note_1 (the ol id is the wrong target for in-text ref 1)
+      if (idx === 0 && ol.id) {
+        map[ol.id] = noteId;
+      }
+
+      // ids inside li[N] → note_{N+1}  (they are wrong targets for in-text ref N+1)
+      if (idx + 1 < items.length) {
+        const nextNoteId = items[idx + 1]._noteId;
+        if (li._allIds) {
+          li._allIds.forEach(id => { map[id] = nextNoteId; });
+        }
+      }
+      // For the last li, its internal ids don't point to anything further (no off-by-one needed)
+      // But we still map them to themselves in case they appear (shouldn't matter)
+    });
+  });
+
+  return map;
+}
+
+function fixChapterFile(html, map, endnotesFilename) {
+  // Find all <a class="enref" href="ENDNOTES_FILE#FRAGMENT" ...>
+  // and replace FRAGMENT with map[FRAGMENT] if it exists
+  let fixes = 0;
+  const fixed = html.replace(
+    /(<a\b[^>]*\bhref=["'])([^"'#]*)#([^"']+)(["'][^>]*>)/g,
+    (match, prefix, file, fragment, suffix) => {
+      // Only fix links pointing to the endnotes file
+      if (!file.includes(endnotesFilename.replace(/\.xhtml$/, ''))) return match;
+      const correctTarget = map[fragment];
+      if (correctTarget && correctTarget !== fragment) {
+        fixes++;
+        return `${prefix}${file}#${correctTarget}${suffix}`;
+      }
+      return match;
+    }
+  );
+  return { fixed, fixes };
+}
+
+function styleBacklinks(html) {
+  // Replace the text content of doc-backlink anchors with ↩
+  // and inject inline style to make them small and subtle
+  let count = 0;
+
+  // Handle full <p class="link_to_text">...<a ...>BACK TO NOTE REFERENCE X</a></p> blocks
+  // Replace the entire paragraph with a styled inline symbol
+  const result = html.replace(
+    /<p[^>]*class="[^"]*link_to_text[^"]*"[^>]*>[\s\S]*?<a([^>]*role="doc-backlink"[^>]*)>[\s\S]*?<\/a>[\s\S]*?<\/p>/g,
+    (match, attrs) => {
+      count++;
+      return `<a${attrs} style="font-size:0.75em;color:#888;text-decoration:none;display:inline-block;margin-top:4px;">↩</a>`;
+    }
+  );
+
+  // Fallback: handle standalone <a role="doc-backlink"> not wrapped in link_to_text paragraph
+  const result2 = result.replace(
+    /(<a[^>]*role="doc-backlink"[^>]*>)[\s\S]*?(<\/a>)/g,
+    (match, open, close) => {
+      // Skip if already processed (contains ↩)
+      if (match.includes('↩')) return match;
+      // Add style to the opening tag
+      const styledOpen = open.replace(/<a/, '<a style="font-size:0.75em;color:#888;text-decoration:none;display:inline-block;margin-top:4px;"');
+      count++;
+      return `${styledOpen}↩${close}`;
+    }
+  );
+
+  return { result: result2, count };
+}
+
+
+fixBtn.addEventListener('click', async () => {
+  fixBtn.disabled = true;
+  fixBtn.textContent = 'Processing…';
+  fixedFiles = [];
+
+  const logEl = document.getElementById('log');
+  logEl.style.display = 'block';
+  logEl.innerHTML = '';
+
+  function log(tag, tagClass, msg) {
+    const el = document.createElement('div');
+    el.className = 'log-entry';
+    el.innerHTML = `<span class="tag ${tagClass}">${tag}</span><span class="msg">${msg}</span>`;
+    logEl.appendChild(el);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // Find the endnotes file
+  const endnotesFile = loadedFiles.find(f =>
+    f.name.toLowerCase().includes('part0031') ||
+    f.text.includes('role="doc-endnotes"') ||
+    f.text.includes('doc-endnotes')
+  );
+
+  if (!endnotesFile) {
+    log('ERROR', 'tag-err', 'Could not find endnotes file (expected part0031.xhtml). Make sure it is included in your selection.');
+    fixBtn.disabled = false;
+    fixBtn.textContent = 'Retry';
+    return;
+  }
+
+  log('INFO', 'tag-info', `Endnotes file detected: ${endnotesFile.name}`);
+
+  // Build the id→note map from the endnotes file
+  let map;
+  try {
+    map = buildIdToNoteMap(endnotesFile.text);
+    const mapSize = Object.keys(map).length;
+    log('INFO', 'tag-info', `Built anchor map: ${mapSize} id→note_N entries`);
+    if (mapSize === 0) {
+      log('ERROR', 'tag-err', 'Anchor map is empty — endnotes file may have unexpected structure.');
+    }
+  } catch (e) {
+    log('ERROR', 'tag-err', `Failed to parse endnotes: ${e.message}`);
+    fixBtn.disabled = false;
+    fixBtn.textContent = 'Retry';
+    return;
+  }
+
+  const endnotesBasename = endnotesFile.name; // e.g. "part0031.xhtml"
+  const doStyleBacklinks = document.getElementById('backlinkToggle').checked;
+
+  // Process each file
+  let totalFixed = 0;
+  let totalUnchanged = 0;
+
+  for (const f of loadedFiles) {
+    // The endnotes file needs backlink styling but not anchor fixing
+    if (f.name === endnotesFile.name) {
+      if (doStyleBacklinks) {
+        const { result, count } = styleBacklinks(f.text);
+        if (count > 0) {
+          fixedFiles.push({ name: f.name, text: result, changed: true, fixes: count });
+          log('FIX', 'tag-fix', `${f.name} — ${count} back-link${count !== 1 ? 's' : ''} styled as ↩`);
+          totalFixed++;
+        } else {
+          fixedFiles.push({ name: f.name, text: f.text, changed: false, fixes: 0 });
+          log('SKIP', 'tag-skip', `${f.name} — no back-links found to style`);
+          totalUnchanged++;
+        }
+      } else {
+        fixedFiles.push({ name: f.name, text: f.text, changed: false, fixes: 0 });
+        log('SKIP', 'tag-skip', `${f.name} — endnotes file, skipped`);
+        totalUnchanged++;
+      }
+      continue;
+    }
+
+    // Skip files that don't link to the endnotes file
+    if (!f.text.includes(endnotesBasename.replace('.xhtml', ''))) {
+      fixedFiles.push({ name: f.name, text: f.text, changed: false, fixes: 0 });
+      log('SKIP', 'tag-skip', `${f.name} — no links to endnotes`);
+      totalUnchanged++;
+      continue;
+    }
+
+    const { fixed, fixes } = fixChapterFile(f.text, map, endnotesBasename);
+
+    if (fixes > 0) {
+      fixedFiles.push({ name: f.name, text: fixed, changed: true, fixes });
+      log('FIX', 'tag-fix', `${f.name} — ${fixes} link${fixes !== 1 ? 's' : ''} corrected`);
+      totalFixed++;
+    } else {
+      fixedFiles.push({ name: f.name, text: f.text, changed: false, fixes: 0 });
+      log('OK', 'tag-ok', `${f.name} — no fixes needed`);
+      totalUnchanged++;
+    }
+    // Yield to keep UI responsive
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  log('INFO', 'tag-info', `Done. ${totalFixed} file(s) fixed, ${totalUnchanged} unchanged.`);
+
+  // Show download section
+  document.getElementById('statFixed').textContent = totalFixed;
+  document.getElementById('statUnchanged').textContent = totalUnchanged;
+  document.getElementById('statTotal').textContent = loadedFiles.length;
+
+  const grid = document.getElementById('downloadGrid');
+  grid.innerHTML = '';
+
+  // Show changed files first
+  const sorted = [...fixedFiles].sort((a, b) => b.changed - a.changed);
+  sorted.forEach(f => {
+    const item = document.createElement('div');
+    item.className = `download-item ${f.changed ? 'changed' : 'unchanged'}`;
+
+    const badge = f.changed
+      ? `<span class="badge badge-changed">${f.fixes} fixed</span>`
+      : `<span class="badge badge-unchanged">unchanged</span>`;
+
+    item.innerHTML = `
+      <span class="fname">${f.name}</span>
+      ${badge}
+      ${f.changed ? `<button class="dl-btn" data-name="${f.name}">↓ Save</button>` : ''}
+    `;
+    grid.appendChild(item);
+  });
+
+  grid.querySelectorAll('.dl-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const file = fixedFiles.find(f => f.name === btn.dataset.name);
+      if (file) downloadFile(file.name, file.text);
+    });
+  });
+
+  document.getElementById('downloadSection').style.display = 'block';
+  document.getElementById('dlAllBtn').onclick = downloadAll;
+
+  fixBtn.disabled = false;
+  fixBtn.textContent = 'Re-run fix';
+  fixBtn.style.background = '#2a2a2a';
+  fixBtn.style.color = '#666';
+});
+
+function downloadFile(name, text) {
+  const blob = new Blob([text], { type: 'application/xhtml+xml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function downloadAll() {
+  const changed = fixedFiles.filter(f => f.changed);
+  if (!changed.length) { alert('No files were changed.'); return; }
+  let i = 0;
+  function next() {
+    if (i >= changed.length) return;
+    downloadFile(changed[i].name, changed[i].text);
+    i++;
+    setTimeout(next, 300);
+  }
+  next();
+}
+</script>
+</body>
+</html>
